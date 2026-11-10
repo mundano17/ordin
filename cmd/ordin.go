@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"ordin/rules"
-	"ordin/tui/dryrun"
+	rules "ordin/internal"
+	"ordin/tui"
 
 	"github.com/urfave/cli/v3"
 )
@@ -64,11 +64,8 @@ func CliRunner() *cli.Command {
 					if err != nil {
 						return err
 					}
-					dryrun.InitializeDryRun(paths)
+					tui.InitializeDryRun(paths)
 
-					if err != nil {
-						return err
-					}
 					return nil
 				},
 			},
@@ -99,7 +96,7 @@ func CliRunner() *cli.Command {
 						return fmt.Errorf("no paths found")
 
 					}
-					dirs := dryrun.InitializeDryRun(paths)
+					dirs := tui.InitializeDryRun(paths)
 					res, err := rules.Execute(dirs)
 					fmt.Printf("Successful Transactions: %d\nFailed Transactions: %d\n", res.Successful.Load(), res.Error.Load())
 					if res.Error.Load() > 0 {

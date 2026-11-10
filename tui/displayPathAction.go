@@ -1,8 +1,8 @@
-package dryrun
+package tui
 
 import (
 	"fmt"
-	"ordin/rules"
+	rules "ordin/internal"
 	"strings"
 
 	"charm.land/bubbles/v2/help"

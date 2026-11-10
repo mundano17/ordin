@@ -1,10 +1,10 @@
-package dryrun
+package tui
 
 import (
 	"fmt"
 	"strings"
 
-	"ordin/rules"
+	rules "ordin/internal"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"

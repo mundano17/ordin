@@ -1,6 +1,6 @@
 module 6 files:
-  name: '(?i)module.{0,2}6'
-  extension: '.'
+  name: "(?i)module.{0,2}6"
+  extension: "."
   dataSize:
     max: 10
     min: 0

@@ -49,33 +49,15 @@ func getFileWriter(path string) (*os.File, error) {
 	)
 }
 
-func (entry ErrorLog) SaveLog(file *os.File) error {
-
-	encoder := json.NewEncoder(file)
-	err := encoder.Encode(entry)
-	if err != nil {
-		return err
-	}
-	return file.Sync()
+type Log interface {
+	OperationCommit | OperationLog | ErrorLog
 }
 
-func (entry OperationLog) SaveLog(file *os.File) error {
-
+func SaveLog[T Log](file *os.File, entry T) error {
 	encoder := json.NewEncoder(file)
 	err := encoder.Encode(entry)
 	if err != nil {
 		return err
 	}
 	return file.Sync()
-}
-
-func (entry OperationCommit) SaveLog(file *os.File) error {
-
-	encoder := json.NewEncoder(file)
-	err := encoder.Encode(entry)
-	if err != nil {
-		return err
-	}
-	return file.Sync()
-
 }

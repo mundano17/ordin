@@ -16,11 +16,13 @@ func executeCopyOperation(srcPath string, destPath string, operationID uint64, w
 	if err != nil {
 		return err, nil
 	}
+
 	err = copyFileToDestinationPath(srcPath, destPath)
 	if err != nil {
 		_ = w.logErrorOperation(srcPath, destPath, operationID, Copy, err, errFile)
 		return nil, err
 	}
+
 	err = w.logCommit(operationID, file)
 	return err, nil
 }
@@ -30,11 +32,13 @@ func executeTrashOperation(srcPath string, destPath string, operationID uint64, 
 	if err != nil {
 		return nil, err
 	}
+
 	err = moveFileToTrash(srcPath, destPath)
 	if err != nil {
 		_ = w.logErrorOperation(srcPath, destPath, operationID, Trash, err, errFile)
 		return nil, err
 	}
+
 	err = w.logCommit(operationID, file)
 	return err, nil
 }
@@ -45,31 +49,36 @@ func (p PathAction) execute(sesPath *sessionPath, res *RunRes, opID *atomic.Uint
 	if err != nil {
 		return err
 	}
+
 	for _, dir := range p.DestPaths {
 		dpath := filepath.Join(dir, p.PathInfo.FileName)
 		dpath, err := filepath.Abs(dpath)
 		if err != nil {
 			copyErr = true
-			res.incrementerError()
+			res.incrementError()
 			continue
 		}
-		destPath, err := giveDestPath(dpath)
+
+		destPath, err := getDestPath(dpath)
 		currentOperationId := opID.Add(1)
 		if err != nil {
 			copyErr = true
-			res.incrementerError()
+			res.incrementError()
 			continue
 		}
+
 		logError, operationError := executeCopyOperation(srcPath, destPath, currentOperationId, &sesPath.wal, file, errFile)
 		if logError != nil {
 			return logError
 		}
+
 		if operationError != nil {
 			copyErr = true
-			res.incrementerError()
+			res.incrementError()
 			continue
 		}
-		res.incrementerSuccessful()
+
+		res.incrementSuccessful()
 	}
 
 	if p.ToDelete && !copyErr {
@@ -77,25 +86,29 @@ func (p PathAction) execute(sesPath *sessionPath, res *RunRes, opID *atomic.Uint
 		dpath, err := filepath.Abs(dpath)
 		if err != nil {
 			copyErr = true
-			res.incrementerError()
+			res.incrementError()
 
 		}
-		destPath, err := giveDestPath(dpath)
+
+		destPath, err := getDestPath(dpath)
 		if err != nil {
-			res.incrementerError()
+			res.incrementError()
 			return nil
 		}
+
 		currentOperationId := opID.Add(1)
 		logError, operationError := executeTrashOperation(srcPath, destPath, currentOperationId, &sesPath.wal, file, errFile)
 		if logError != nil {
 			return logError
 		}
+
 		if operationError != nil {
 			copyErr = true
-			res.incrementerError()
+			res.incrementError()
 			return nil
 		}
-		res.incrementerSuccessful()
+
+		res.incrementSuccessful()
 	}
 	return nil
 }
@@ -112,23 +125,28 @@ func sessionInit() (sessionPath, error) {
 	if err != nil {
 		return sessionPath{}, err
 	}
+
 	dirString := filepath.Join(base, "ordin", "session", timestamp)
 	err = os.MkdirAll(dirString, 0o750)
 	if err != nil {
 		return sessionPath{}, err
 	}
+
 	trashPath := filepath.Join(dirString, "trash")
 	err = os.MkdirAll(trashPath, 0o750)
 	if err != nil {
 		return sessionPath{}, err
 	}
+
 	logDirPath := filepath.Join(dirString, "log")
 	err = os.MkdirAll(logDirPath, 0o750)
 	if err != nil {
 		return sessionPath{}, err
 	}
+
 	logPath := filepath.Join(logDirPath, "log.ndjson")
 	errPath := filepath.Join(logDirPath, "err.ndjson")
+
 	return sessionPath{trashpath: trashPath, wal: WAL{path: logPath, mu: sync.Mutex{}, errPath: errPath}}, nil
 }
 
@@ -137,11 +155,11 @@ type RunRes struct {
 	Error      atomic.Uint64
 }
 
-func (r *RunRes) incrementerSuccessful() {
+func (r *RunRes) incrementSuccessful() {
 	r.Successful.Add(1)
 }
 
-func (r *RunRes) incrementerError() {
+func (r *RunRes) incrementError() {
 	r.Error.Add(1)
 }
 
@@ -167,6 +185,7 @@ func worker(ctx context.Context, jobs chan Job) error {
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -176,25 +195,27 @@ func Execute(pathActions []PathAction) (*RunRes, error) {
 	res := new(RunRes)
 	opID := new(atomic.Uint64)
 	jobs := make(chan Job, len(pathActions))
+
 	g, ctx := errgroup.WithContext(context.Background())
 	if err != nil {
 		return res, err
 	}
+
 	file, err := getFileWriter(sesPath.wal.path)
 	if err != nil {
 		return res, err
 	}
+
 	errFile, err := getFileWriter(sesPath.wal.errPath)
 	if err != nil {
 		return res, err
 	}
+
 	defer func() {
 		_ = file.Close()
 		_ = errFile.Close()
 	}()
-	if err != nil {
-		return res, err
-	}
+
 	numWorkers := 6
 	for i := 0; i < numWorkers; i++ {
 		g.Go(

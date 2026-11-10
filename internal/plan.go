@@ -24,9 +24,11 @@ func (p PathInfo) matchesDataSize(size DataSize, fileSize int64) bool {
 	if p.IsSymLink {
 		return false
 	}
+
 	if !size.Enable {
 		return true
 	}
+
 	switch size.Unit {
 	case "KB":
 		fileSize /= 1024
@@ -35,15 +37,19 @@ func (p PathInfo) matchesDataSize(size DataSize, fileSize int64) bool {
 	case "GB":
 		fileSize /= 1024 * 1024 * 1024
 	}
+
 	if fileSize < int64(size.Min) {
 		return false
 	}
+
 	if size.Max != 0 && fileSize > int64(size.Max) {
 		return false
 	}
+
 	if size.Equal != 0 && fileSize != int64(size.Equal) {
 		return false
 	}
+
 	return true
 }
 
@@ -60,16 +66,18 @@ func addPath(act Action, p PathInfo, m map[string]*PathAction) {
 	if act.Delete && !m[p.SrcPath].ToDelete {
 		m[p.SrcPath].ToDelete = act.Delete
 	}
+
 	if act.Copy != "" {
 		m[p.SrcPath].DestPaths = append(m[p.SrcPath].DestPaths, act.Copy)
 	}
+
 	if act.Move != "" {
 		m[p.SrcPath].DestPaths = append(m[p.SrcPath].DestPaths, act.Move)
 		m[p.SrcPath].ToDelete = true
 	}
 }
 
-func Planner(rules Rules, workingDir string) (map[string]*PathAction, error) {
+func Planner(rules []Rule, workingDir string) (map[string]*PathAction, error) {
 	actions := map[string]*PathAction{}
 
 	type compiledRule struct {
@@ -93,6 +101,7 @@ func Planner(rules Rules, workingDir string) (map[string]*PathAction, error) {
 			return err
 		}
 		f, err := os.Lstat(p)
+
 		if err != nil {
 			return err
 		}
@@ -117,6 +126,7 @@ func Planner(rules Rules, workingDir string) (map[string]*PathAction, error) {
 
 		return nil
 	})
+
 	if err != nil {
 		return nil, err
 	}

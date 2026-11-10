@@ -1,11 +1,11 @@
 // Package dryrun TUI stuff
-package dryrun
+package tui
 
 import (
 	"fmt"
 	"os"
 
-	"ordin/rules"
+	rules "ordin/internal"
 
 	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
