@@ -1,9 +1,12 @@
-package rules
+package recovery
 
 import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"ordin/internal/domain"
+	"ordin/internal/file_operations"
+	"ordin/internal/logger"
 	"os"
 	"path/filepath"
 )
@@ -40,12 +43,12 @@ func identifyLatestSession() (string, error) {
 }
 
 type BaseLog struct {
-	LogType LogType
+	LogType logger.LogType
 }
 
 type recoveryLogs struct {
 	isCommitted bool
-	log         OperationLog
+	log         logger.OperationLog
 }
 
 func getLogMap() (map[uint64]recoveryLogs, error) {
@@ -77,8 +80,8 @@ func getLogMap() (map[uint64]recoveryLogs, error) {
 
 		switch baseLog.LogType {
 
-		case OperationBegin:
-			var opLog OperationLog
+		case logger.OperationBegin:
+			var opLog logger.OperationLog
 			err := json.Unmarshal(line, &opLog)
 			if err != nil {
 				return nil, err
@@ -89,8 +92,8 @@ func getLogMap() (map[uint64]recoveryLogs, error) {
 				logMap[(opLog.OperationID)] = recoveryLogs{false, opLog}
 			}
 
-		case OperationCommitted:
-			var opCom OperationCommit
+		case logger.OperationCommitted:
+			var opCom logger.OperationCommit
 			err := json.Unmarshal(line, &opCom)
 			if err != nil {
 				return nil, err
@@ -120,7 +123,7 @@ func returnFailedLogs(logs map[uint64]recoveryLogs) map[uint64]recoveryLogs {
 	return logs
 }
 
-func Recover() (*RunRes, error) {
+func Recover() (*domain.RunRes, error) {
 	y, err := getLogMap()
 	if err != nil {
 		return nil, err
@@ -132,35 +135,35 @@ func Recover() (*RunRes, error) {
 	}
 
 	logs := returnFailedLogs(y)
-	res := new(RunRes)
+	res := new(domain.RunRes)
 
 	for _, l := range logs {
 		srcPath := l.log.SrcPath
 		destPath := l.log.DestPath
 
-		if l.log.Action == Copy {
-			err = copyFileToDestinationPath(srcPath, destPath)
+		if l.log.Action == logger.Copy {
+			err = file_operations.CopyFileToDestinationPath(srcPath, destPath)
 			if err != nil {
-				res.incrementError()
+				res.IncrementError()
 				continue
 			}
 		}
 
-		if l.log.Action == Trash {
-			err = copyFileToDestinationPath(srcPath, destPath)
+		if l.log.Action == logger.Trash {
+			err = file_operations.CopyFileToDestinationPath(srcPath, destPath)
 			if err != nil {
-				res.incrementError()
+				res.IncrementError()
 				continue
 			}
 
 			err := os.Remove(srcPath)
 			if err != nil {
-				res.incrementError()
+				res.IncrementError()
 				continue
 			}
 		}
 
-		res.incrementSuccessful()
+		res.IncrementSuccessful()
 	}
 	return res, nil
 }

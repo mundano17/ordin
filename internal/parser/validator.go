@@ -1,15 +1,10 @@
-// Package rules aims to parse, validate, plan and execute rules
-package rules
+package parser
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 type Action struct {
@@ -33,27 +28,6 @@ type RuleOptions struct {
 	DataSize  DataSize `yaml:"dataSize"`
 	Enable    bool     `yaml:"enable"`
 	Priority  int      `yaml:"priority"`
-}
-
-type Rule struct {
-	Name    string
-	Options RuleOptions
-}
-
-func LoadRules(data []byte) ([]Rule, error) {
-	t := map[string]RuleOptions{}
-	rules := []Rule{}
-	err := yaml.Unmarshal(data, &t)
-	if err != nil {
-		return nil, err
-	}
-
-	for name, opts := range t {
-		opts.normalize()
-		newRule := Rule{Name: name, Options: opts}
-		rules = append(rules, newRule)
-	}
-	return rules, nil
 }
 
 func validateRegex(data string) error {
@@ -100,21 +74,28 @@ func (data Action) validate() error {
 	return nil
 }
 
+func validateNonNegative(value float32, value_name string) error {
+	if value < 0 {
+		return fmt.Errorf("%s is negative", value_name)
+	}
+	return nil
+}
+
 func (data DataSize) validate() error {
 	if data.Unit != "KB" && data.Unit != "MB" && data.Unit != "GB" {
 		return fmt.Errorf("invalid data unit, use 'KB' or 'MB' or 'GB'")
 	}
 
-	if data.Min < 0 {
-		return fmt.Errorf("min is negative")
+	if err := validateNonNegative(data.Equal, "equal"); err != nil {
+		return err
 	}
 
-	if data.Equal < 0 {
-		return fmt.Errorf("equal is negative")
+	if err := validateNonNegative(data.Max, "max"); err != nil {
+		return err
 	}
 
-	if data.Max < 0 {
-		return fmt.Errorf("max is negative")
+	if err := validateNonNegative(data.Min, "min"); err != nil {
+		return err
 	}
 
 	if data.Min >= data.Max && data.Max != 0 {
@@ -142,54 +123,4 @@ func (r Rule) validate() error {
 	}
 
 	return nil
-}
-
-func validate(data []Rule) error {
-	for _, rule := range data {
-		if err := rule.validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ValidateFile function is made for the check command
-func ValidateFile(rulesDest string) error {
-	data, err := os.ReadFile(rulesDest)
-	if err != nil {
-		return err
-	}
-
-	r, err := LoadRules(data)
-	if err != nil {
-		return err
-	}
-
-	return validate(r)
-}
-
-// ValidateAndSort is made for dryrun and run commands.
-func ValidateAndSort(rulesDest string) ([]Rule, error) {
-	data, err := os.ReadFile(rulesDest)
-	if err != nil {
-		return nil, err
-	}
-
-	r, err := LoadRules(data)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = validate(r); err != nil {
-		return nil, err
-	}
-
-	sortByPriority(r)
-	return r, nil
-}
-
-func sortByPriority(data []Rule) {
-	slices.SortFunc(data, func(a, b Rule) int {
-		return cmp.Compare(a.Options.Priority, b.Options.Priority)
-	})
 }

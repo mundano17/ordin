@@ -2,7 +2,7 @@ package tui
 
 import (
 	"fmt"
-	rules "ordin/internal"
+	"ordin/internal/domain"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -75,11 +75,11 @@ func (k displayPathActionKeyMap) FullHelp() [][]key.Binding {
 	}
 }
 
-func getDisplayPathAction(pathAction rules.PathAction) displayPathAction {
+func getDisplayPathAction(pathAction domain.Action) displayPathAction {
 	return displayPathAction{
 		destPaths: getRows(pathAction.DestPaths),
 		toDelete:  pathAction.ToDelete,
-		fileName:  pathAction.PathInfo.FileName,
+		fileName:  pathAction.FileName,
 		cursor: func() int {
 			if len(pathAction.DestPaths) > 0 {
 				return 0
@@ -87,7 +87,7 @@ func getDisplayPathAction(pathAction rules.PathAction) displayPathAction {
 			return -1
 		}(),
 		focused: false,
-		Srcpath: pathAction.PathInfo.SrcPath,
+		Srcpath: pathAction.SrcPath,
 		help:    help.Model{},
 		keys:    displayPathActionKeys,
 	}

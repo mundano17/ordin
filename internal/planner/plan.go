@@ -1,0 +1,125 @@
+package planner
+
+import (
+	"fmt"
+	"io/fs"
+	"ordin/internal/domain"
+	"ordin/internal/parser"
+	"os"
+	"path/filepath"
+	"regexp"
+)
+
+func matchesDataSize(size parser.DataSize, fileSize int64) bool {
+	if !size.Enable {
+		return true
+	}
+
+	switch size.Unit {
+	case "KB":
+		fileSize /= 1024
+	case "MB":
+		fileSize /= 1024 * 1024
+	case "GB":
+		fileSize /= 1024 * 1024 * 1024
+	}
+
+	if fileSize < int64(size.Min) {
+		return false
+	}
+
+	if size.Max != 0 && fileSize > int64(size.Max) {
+		return false
+	}
+
+	if size.Equal != 0 && fileSize != int64(size.Equal) {
+		return false
+	}
+
+	return true
+}
+
+func addPath(act parser.Action, srcPath string, fileName string, m map[string]*domain.Action) {
+	if _, ok := m[srcPath]; !ok {
+		f := domain.Action{
+			DestPaths: []string{},
+			ToDelete:  false,
+			SrcPath:   srcPath,
+			FileName:  fileName,
+		}
+		m[srcPath] = &f
+	}
+
+	if act.Delete && !m[srcPath].ToDelete {
+		m[srcPath].ToDelete = act.Delete
+	}
+
+	if act.Copy != "" {
+		m[srcPath].DestPaths = append(m[srcPath].DestPaths, act.Copy)
+	}
+
+	if act.Move != "" {
+		m[srcPath].DestPaths = append(m[srcPath].DestPaths, act.Move)
+		m[srcPath].ToDelete = true
+	}
+}
+
+type compiledRule struct {
+	rule parser.Rule
+	re   *regexp.Regexp
+}
+
+var compiled []compiledRule
+
+func GetCompiledRules(rules []parser.Rule) []compiledRule {
+	for _, rule := range rules {
+		pattern := fmt.Sprintf("%s.*%s$", rule.Options.Name, rule.Options.Extension)
+
+		compiled = append(compiled, compiledRule{
+			rule: rule,
+			re:   regexp.MustCompile(pattern),
+		})
+	}
+
+	return compiled
+}
+
+func Planner(rules []parser.Rule, compiled []compiledRule, workingDir string) (map[string]*domain.Action, error) {
+	actions := map[string]*domain.Action{}
+
+	err := filepath.WalkDir(workingDir, func(srcPath string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		f, err := os.Lstat(srcPath)
+
+		if err != nil {
+			return err
+		}
+
+		if f.Mode()&fs.ModeSymlink == 0 {
+			return nil
+		}
+
+		for _, cr := range compiled {
+			if !cr.re.MatchString(d.Name()) {
+				continue
+			}
+
+			if !matchesDataSize(cr.rule.Options.DataSize, f.Size()) {
+				continue
+			}
+
+			addPath(cr.rule.Options.Action, srcPath, f.Name(), actions)
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	return actions, nil
+}

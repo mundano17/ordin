@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"strings"
 
-	rules "ordin/internal"
-	"ordin/tui"
+	"ordin/internal"
+	"ordin/internal/recovery"
+	"ordin/cmd/tui"
 
 	"github.com/urfave/cli/v3"
 )
 
-func CliRunner() *cli.Command {
+func CliRunner(ordin *internal.Ordin) *cli.Command {
 	cmd := &cli.Command{
 		Name:    "ordin",
 		Usage:   "sort your files",
@@ -26,7 +27,7 @@ func CliRunner() *cli.Command {
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					val := strings.TrimSpace(cmd.Args().First())
 					if val != "" {
-						err := rules.ValidateFile(val)
+						err := ordin.Check(val)
 						if err != nil {
 							return err
 						}
@@ -52,18 +53,15 @@ func CliRunner() *cli.Command {
 						return fmt.Errorf("invalid second argument")
 					}
 
-					sortedRules, err := rules.ValidateAndSort(rulesDest)
+					paths, err := ordin.DryRun(rulesDest, workingDest)
 					if err != nil {
 						return err
 					}
-					paths, err := rules.Planner(sortedRules, workingDest)
+
 					if len(paths) == 0 {
 						return fmt.Errorf("no paths found")
+					}
 
-					}
-					if err != nil {
-						return err
-					}
 					tui.InitializeDryRun(paths)
 
 					return nil
@@ -84,23 +82,20 @@ func CliRunner() *cli.Command {
 						return fmt.Errorf("invalid second argument")
 					}
 
-					sortedRules, err := rules.ValidateAndSort(rulesDest)
-					if err != nil {
-						return err
-					}
-					paths, err := rules.Planner(sortedRules, workingDest)
+					paths, err := ordin.DryRun(rulesDest, workingDest)
 					if err != nil {
 						return err
 					}
 					if len(paths) == 0 {
 						return fmt.Errorf("no paths found")
-
 					}
+
 					dirs := tui.InitializeDryRun(paths)
-					res, err := rules.Execute(dirs)
+					res, err := ordin.Execute(dirs, ctx, 6)
 					fmt.Printf("Successful Transactions: %d\nFailed Transactions: %d\n", res.Successful.Load(), res.Error.Load())
+
 					if res.Error.Load() > 0 {
-						res, err := rules.Recover()
+						res, err := ordin.Recover()
 						if err != nil {
 							return err
 						}
@@ -118,7 +113,7 @@ func CliRunner() *cli.Command {
 				Name:  "recover",
 				Usage: "to recover",
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					res, err := rules.Recover()
+					res, err := recovery.Recover()
 					if err != nil {
 						return err
 					}

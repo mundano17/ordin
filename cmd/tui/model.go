@@ -2,9 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"ordin/internal/domain"
 	"strings"
-
-	rules "ordin/internal"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -64,7 +63,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 	}
 }
 
-func initializeModel(pathActions map[string]*rules.PathAction) model {
+func initializeModel(pathActions map[string]*domain.Action) model {
 	if len(pathActions) == 0 {
 		fmt.Println("no path actions")
 		return model{}
@@ -94,7 +93,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		return m, cmd
-
 	}
 
 	switch msg := msg.(type) {
