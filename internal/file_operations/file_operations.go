@@ -47,14 +47,24 @@ func CopyFileToDestinationPath(srcPath string, destPath string) error {
 	defer srcFile.Close()
 
 	destFile, err := os.Create(destPath)
+
 	if err != nil {
+		destFile.Close()
 		return err
 	}
-	defer destFile.Close()
 
 	_, err = io.Copy(destFile, srcFile)
-	return err
+	if err != nil {
+		destFile.Close()
+		return err
+	}
 
+	if err := destFile.Sync(); err != nil {
+		destFile.Close()
+		return err
+	}
+
+	return destFile.Close()
 }
 
 func MoveFileToTrash(srcPath string, trashpath string) error {
