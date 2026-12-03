@@ -54,7 +54,13 @@ type Log interface {
 	OperationCommit | OperationLog | ErrorLog
 }
 
-func SaveLog[T Log](file *os.File, entry T) error {
+type Journal struct {
+	Mu       sync.Mutex
+	File     *os.File
+	Err_File *os.File
+}
+
+func saveLog[T Log](entry T, file *os.File) error {
 	encoder := json.NewEncoder(file)
 	err := encoder.Encode(entry)
 	if err != nil {
@@ -63,17 +69,11 @@ func SaveLog[T Log](file *os.File, entry T) error {
 	return file.Sync()
 }
 
-type Journal struct {
-	Mu      sync.Mutex
-	Path    string
-	ErrPath string
-}
-
-func (w *Journal) LogErrorOperation(srcPath string, destPath string, operationID uint64, action ActionType, err error, file *os.File) error {
+func (w *Journal) LogErrorOperation(srcPath string, destPath string, operationID uint64, action ActionType, err error) error {
 	w.Mu.Lock()
 	defer w.Mu.Unlock()
 
-	oplog := ErrorLog{
+	opLog := ErrorLog{
 		LogType:     OperationBegin,
 		OperationID: operationID,
 		SrcPath:     srcPath,
@@ -82,23 +82,23 @@ func (w *Journal) LogErrorOperation(srcPath string, destPath string, operationID
 		Error:       err.Error(),
 	}
 
-	return SaveLog(file, oplog)
+	return saveLog(opLog, w.Err_File)
 }
 
-func (w *Journal) LogCommit(operationID uint64, file *os.File) error {
+func (w *Journal) LogCommit(operationID uint64) error {
 	w.Mu.Lock()
 	defer w.Mu.Unlock()
 
 	commitLog := OperationCommit{LogType: OperationCommitted, OperationID: operationID}
 
-	return SaveLog(file, commitLog)
+	return saveLog(commitLog, w.File)
 }
 
-func (w *Journal) LogCopyOperation(srcPath string, destPath string, operationID uint64, file *os.File) error {
+func (w *Journal) LogCopyOperation(srcPath string, destPath string, operationID uint64) error {
 	w.Mu.Lock()
 	defer w.Mu.Unlock()
 
-	oplog := OperationLog{
+	opLog := OperationLog{
 		LogType:     OperationBegin,
 		OperationID: operationID,
 		SrcPath:     srcPath,
@@ -106,21 +106,19 @@ func (w *Journal) LogCopyOperation(srcPath string, destPath string, operationID 
 		Action:      Copy,
 	}
 
-	return SaveLog(file, oplog)
+	return saveLog(opLog, w.File)
 }
 
-func (w *Journal) LogTrashOperation(srcPath string, destPath string, operationID uint64, file *os.File) error {
+func (w *Journal) LogTrashOperation(srcPath string, destPath string, operationID uint64) error {
 	w.Mu.Lock()
 	defer w.Mu.Unlock()
 
-	oplog := OperationLog{
+	opLog := OperationLog{
 		LogType:     OperationBegin,
 		OperationID: operationID,
 		SrcPath:     srcPath,
 		DestPath:    destPath,
 		Action:      Trash,
 	}
-
-	return SaveLog(file, oplog)
+	return saveLog(opLog, w.File)
 }
-
