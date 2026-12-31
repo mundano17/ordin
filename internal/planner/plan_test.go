@@ -1,10 +1,10 @@
 package planner
 
 import (
-	"ordin/internal/domain"
-	"ordin/internal/parser"
 	"slices"
 	"testing"
+
+	"ordin/internal/parser"
 )
 
 func Test_matchesDataSize(t *testing.T) {
@@ -80,7 +80,6 @@ func Test_matchesDataSize(t *testing.T) {
 }
 
 func Test_addPath(t *testing.T) {
-
 	tests := []struct {
 		name          string
 		act           parser.Action
@@ -89,7 +88,6 @@ func Test_addPath(t *testing.T) {
 		wantDelete    bool
 		wantDestPaths []string
 	}{
-
 		{
 			name: "with delete",
 			act: parser.Action{
@@ -130,8 +128,7 @@ func Test_addPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(*testing.T) {
-
-			m := map[string]*domain.Action{}
+			m := map[string]*Action{}
 			addPath(tt.act, tt.srcPath, tt.fileName, m)
 
 			keyFound := false
@@ -155,7 +152,6 @@ func Test_addPath(t *testing.T) {
 			if !keyFound {
 				t.Error("required source path not found")
 			}
-
 		})
 	}
 }
@@ -165,14 +161,14 @@ func TestPlanner(t *testing.T) {
 		name       string
 		rules      []parser.Rule
 		workingDir string
-		want       map[string]*domain.Action
+		want       map[string]*Action
 		wantErr    bool
 	}{
 		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			compiled = GetCompiledRules(tt.rules)
+			compiled := GetCompiledRules(tt.rules)
 			got, gotErr := Planner(tt.rules, compiled, tt.workingDir)
 			if gotErr != nil {
 				if !tt.wantErr {

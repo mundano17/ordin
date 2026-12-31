@@ -1,3 +1,4 @@
+// Package planner provides functionality to plan file operations based on defined rules.
 package planner
 
 import (
@@ -6,10 +7,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
-	"ordin/internal/domain"
 	"ordin/internal/parser"
 )
+
+type Action struct {
+	FileName  string
+	SrcPath   string
+	ToDelete  bool
+	DestPaths map[string]struct{}
+}
 
 func matchesDataSize(size parser.DataSize, fileSize int64) bool {
 	if !size.Enable {
@@ -44,10 +52,10 @@ func matchesDataSize(size parser.DataSize, fileSize int64) bool {
 	return true
 }
 
-func addPath(act parser.Action, srcPath string, fileName string, m map[string]*domain.Action) {
+func addPath(act parser.Action, srcPath string, fileName string, m map[string]*Action) {
 	if _, ok := m[srcPath]; !ok {
-		f := domain.Action{
-			DestPaths: []string{},
+		f := Action{
+			DestPaths: make(map[string]struct{}),
 			ToDelete:  false,
 			SrcPath:   srcPath,
 			FileName:  fileName,
@@ -60,11 +68,11 @@ func addPath(act parser.Action, srcPath string, fileName string, m map[string]*d
 	}
 
 	if act.Copy != "" {
-		m[srcPath].DestPaths = append(m[srcPath].DestPaths, act.Copy)
+		m[srcPath].DestPaths[act.Copy] = struct{}{}
 	}
 
 	if act.Move != "" {
-		m[srcPath].DestPaths = append(m[srcPath].DestPaths, act.Move)
+		m[srcPath].DestPaths[act.Move] = struct{}{}
 		m[srcPath].ToDelete = true
 	}
 }
@@ -88,12 +96,19 @@ func GetCompiledRules(rules []parser.Rule) []compiledRule {
 	return compiled
 }
 
-func Planner(rules []parser.Rule, compiled []compiledRule, workingDir string) (map[string]*domain.Action, error) {
-	actions := map[string]*domain.Action{}
+func Planner(rules []parser.Rule, compiled []compiledRule, workingDir string) (map[string]*Action, error) {
+	actions := make(map[string]*Action)
 
 	err := filepath.WalkDir(workingDir, func(srcPath string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".ordin-temp-") || strings.HasPrefix(d.Name(), ".ordin-trash-") {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 
 		f, err := os.Lstat(srcPath)
