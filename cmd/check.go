@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"log"
+	"path/filepath"
 
 	"ordin/internal/parser"
 
@@ -13,7 +15,12 @@ var checkCmd = &cobra.Command{
 	Short: "Validate a rules YAML configuration file",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := parser.ValidateFile(args[0]); err != nil {
+		rulesPath := args[0]
+		rulesPath, err := filepath.Abs(rulesPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := parser.ValidateFile(rulesPath); err != nil {
 			return err
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "Rules are valid.")

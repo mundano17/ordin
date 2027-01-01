@@ -1,6 +1,9 @@
 package planner
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -139,7 +142,10 @@ func Test_addPath(t *testing.T) {
 				} else {
 					keyFound = true
 
-					if !slices.Equal(value.DestPaths, tt.wantDestPaths) {
+					got := slices.Sorted(maps.Keys(value.DestPaths))
+					want := slices.Clone(tt.wantDestPaths)
+					slices.Sort(want)
+					if !slices.Equal(got, want) {
 						t.Errorf("destPaths are invalid %v", value.DestPaths)
 					}
 
@@ -157,32 +163,110 @@ func Test_addPath(t *testing.T) {
 }
 
 func TestPlanner(t *testing.T) {
-	tests := []struct {
-		name       string
-		rules      []parser.Rule
-		workingDir string
-		want       map[string]*Action
-		wantErr    bool
-	}{
-		// TODO: Add test cases.
+	workDir := t.TempDir()
+	destMove := t.TempDir()
+	destCopy := t.TempDir()
+
+	writeFile := func(rel string, size int) string {
+		t.Helper()
+		full := filepath.Join(workDir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", full, err)
+		}
+		if err := os.WriteFile(full, make([]byte, size), 0o644); err != nil {
+			t.Fatalf("write %s: %v", full, err)
+		}
+		return full
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			compiled := GetCompiledRules(tt.rules)
-			got, gotErr := Planner(tt.rules, compiled, tt.workingDir)
-			if gotErr != nil {
-				if !tt.wantErr {
-					t.Errorf("Planner() failed: %v", gotErr)
-				}
-				return
-			}
-			if tt.wantErr {
-				t.Fatal("Planner() succeeded unexpectedly")
-			}
-			// TODO: update the condition below to compare got with tt.want.
-			if true {
-				t.Errorf("Planner() = %v, want %v", got, tt.want)
-			}
-		})
+
+	reportPDF := writeFile("report.pdf", 1024)
+	subPDF := writeFile(filepath.Join("sub", "nested.pdf"), 1024)
+	notesMD := writeFile("notes.md", 128)
+	writeFile("disabled.off", 64)
+	writeFile(filepath.Join(".ordin-temp-123", "staged.pdf"), 1024)
+	writeFile(filepath.Join(".ordin-trash-123", "trashed.pdf"), 1024)
+	writeFile("big.pdf", 3*1024*1024)
+
+	if err := os.MkdirAll(filepath.Join(workDir, "folder.pdf"), 0o755); err != nil {
+		t.Fatalf("mkdir folder.pdf: %v", err)
+	}
+
+	rules := []parser.Rule{
+		{
+			Name: "move small pdf",
+			Options: parser.RuleOptions{
+				Name:      ".",
+				Extension: "pdf",
+				DataSize:  parser.DataSize{Enable: true, Max: 1, Unit: "MB"},
+				Action:    parser.Action{Move: destMove},
+				Enable:    true,
+				Priority:  1,
+			},
+		},
+		{
+			Name: "copy md",
+			Options: parser.RuleOptions{
+				Name:      ".",
+				Extension: "md",
+				Action:    parser.Action{Copy: destCopy},
+				Enable:    true,
+				Priority:  2,
+			},
+		},
+		{
+			Name: "disabled rule",
+			Options: parser.RuleOptions{
+				Name:      ".",
+				Extension: "off",
+				Action:    parser.Action{Delete: true},
+				Enable:    false,
+				Priority:  3,
+			},
+		},
+	}
+
+	compiled := GetCompiledRules(rules)
+	got, err := Planner(rules, compiled, workDir)
+	if err != nil {
+		t.Fatalf("Planner() failed: %v", err)
+	}
+
+	want := map[string]*Action{
+		reportPDF: {
+			FileName:  "report.pdf",
+			SrcPath:   reportPDF,
+			ToDelete:  true,
+			DestPaths: map[string]struct{}{destMove: {}},
+		},
+		subPDF: {
+			FileName:  "nested.pdf",
+			SrcPath:   subPDF,
+			ToDelete:  true,
+			DestPaths: map[string]struct{}{destMove: {}},
+		},
+		notesMD: {
+			FileName:  "notes.md",
+			SrcPath:   notesMD,
+			ToDelete:  false,
+			DestPaths: map[string]struct{}{destCopy: {}},
+		},
+	}
+
+	if len(got) != len(want) {
+		t.Fatalf("Planner() returned %d actions (%v), want %d (%v)", len(got), slices.Sorted(maps.Keys(got)), len(want), slices.Sorted(maps.Keys(want)))
+	}
+
+	for src, wantAct := range want {
+		gotAct, ok := got[src]
+		if !ok {
+			t.Errorf("missing expected action for %s", src)
+			continue
+		}
+		if gotAct.FileName != wantAct.FileName ||
+			gotAct.SrcPath != wantAct.SrcPath ||
+			gotAct.ToDelete != wantAct.ToDelete ||
+			!maps.Equal(gotAct.DestPaths, wantAct.DestPaths) {
+			t.Errorf("action[%s] = %+v, want %+v", src, gotAct, wantAct)
+		}
 	}
 }

@@ -2,10 +2,13 @@ package run
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	manifest "ordin/internal/manifest"
@@ -14,7 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-func build(actionMap map[string]*planner.Action, logPath string) ([]manifest.Entry, error) {
+func build(actionMap map[string]*planner.Action) ([]manifest.Entry, error) {
 	var counter int64
 	entries := make([]manifest.Entry, 0)
 	reserved := make(map[string]struct{})
@@ -33,6 +36,20 @@ func build(actionMap map[string]*planner.Action, logPath string) ([]manifest.Ent
 		shouldDelete := row.ToDelete
 
 		for _, dir := range row.DestPaths {
+
+			candidate, err := filepath.Abs(createDestPath(0, dir, srcPath))
+			if err != nil {
+				return nil, err
+			}
+			srcAbs, err := filepath.Abs(srcPath)
+			if err != nil {
+				return nil, err
+			}
+			if candidate == srcAbs {
+				shouldDelete = false
+				continue
+			}
+
 			destPath, skip, err := resolveDestPaths(dir, srcPath, srcInfo, reserved)
 			if err != nil {
 				return nil, err
@@ -71,9 +88,10 @@ func build(actionMap map[string]*planner.Action, logPath string) ([]manifest.Ent
 		}
 	}
 
-	if err := manifest.WriteEntries(entries, logPath); err != nil {
-		return nil, err
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("no actions to perform")
 	}
+
 	return entries, nil
 }
 
@@ -83,7 +101,17 @@ func worker(ctx context.Context, srcPath string, destPath string, singleMove boo
 	}
 
 	if singleMove {
-		return os.Rename(srcPath, destPath)
+		err := os.Rename(srcPath, destPath)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, syscall.EXDEV) {
+			return err
+		}
+		if err := copyFile(srcPath, destPath, mtime); err != nil {
+			return err
+		}
+		return os.Remove(srcPath)
 	}
 
 	reader, err := os.Open(srcPath)
@@ -105,14 +133,17 @@ func worker(ctx context.Context, srcPath string, destPath string, singleMove boo
 	_, err = io.Copy(writer, reader)
 	if err != nil {
 		_ = writer.Close()
+		_ = os.Remove(path)
 		return err
 	}
 
 	if err := writer.Close(); err != nil {
+		_ = os.Remove(path)
 		return err
 	}
 
 	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		_ = os.Remove(path)
 		return err
 	}
 	return nil
@@ -127,9 +158,13 @@ func createTempDestPath(destPath string, sessionID string) (string, error) {
 }
 
 func Run(actionMap map[string]*planner.Action, ctx context.Context) error {
+	entries, err := build(actionMap)
+	if err != nil {
+		return err
+	}
+
 	ns := time.Now().UnixNano()
 	sessionID := strconv.FormatInt(ns, 10)
-
 	config, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -138,9 +173,7 @@ func Run(actionMap map[string]*planner.Action, ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o750); err != nil {
 		return err
 	}
-
-	entries, err := build(actionMap, logPath)
-	if err != nil {
+	if err := manifest.WriteEntries(entries, logPath); err != nil {
 		return err
 	}
 
@@ -187,7 +220,9 @@ func Run(actionMap map[string]*planner.Action, ctx context.Context) error {
 		if err := syncDir(dir); err != nil {
 			return err
 		}
-		_ = os.Remove(tempDir)
+		if err := os.Remove(tempDir); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 
 	for _, entry := range entries {

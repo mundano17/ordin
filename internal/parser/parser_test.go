@@ -65,7 +65,7 @@ func TestRule_validate(t *testing.T) {
 						Enable: true,
 						Unit:   "MB"},
 					Action: Action{
-						Move:   "/Users/purushotham/Downloads",
+						Move:   t.TempDir(),
 						Delete: false},
 					Enable:   true,
 					Priority: 1,

@@ -102,22 +102,36 @@ func copyFile(srcPath, destPath string, mtime time.Time) error {
 	}
 	defer reader.Close()
 
-	writer, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	tmp, err := os.CreateTemp(filepath.Dir(destPath), ".ordin-exdev-*")
 	if err != nil {
 		return err
 	}
+	tmpPath := tmp.Name()
 
-	_, err = io.Copy(writer, reader)
-	if err != nil {
-		_ = writer.Close()
+	if _, err := io.Copy(tmp, reader); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
 		return err
 	}
 
-	if err := writer.Close(); err != nil {
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
 		return err
 	}
 
-	if err := os.Chtimes(destPath, mtime, mtime); err != nil {
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+
+	if err := os.Chtimes(tmpPath, mtime, mtime); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		_ = os.Remove(tmpPath)
 		return err
 	}
 	return nil

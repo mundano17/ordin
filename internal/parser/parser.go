@@ -14,7 +14,7 @@ type Rule struct {
 	Options RuleOptions
 }
 
-func validate(data []Rule) error {
+func Validate(data []Rule) error {
 	for _, rule := range data {
 		if err := rule.validate(); err != nil {
 			return err
@@ -47,7 +47,7 @@ func ValidateAndSortByBytes(data []byte) ([]Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validate(rules); err != nil {
+	if err := Validate(rules); err != nil {
 		return nil, err
 	}
 
@@ -77,7 +77,7 @@ func ValidateFile(path string) error {
 		return err
 	}
 
-	return validate(r)
+	return Validate(r)
 }
 
 func ValidateAndSort(path string) ([]Rule, error) {
@@ -86,7 +86,7 @@ func ValidateAndSort(path string) ([]Rule, error) {
 		return nil, err
 	}
 
-	if err = validate(r); err != nil {
+	if err = Validate(r); err != nil {
 		return nil, err
 	}
 

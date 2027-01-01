@@ -86,7 +86,9 @@ func GetCompiledRules(rules []parser.Rule) []compiledRule {
 	var compiled []compiledRule
 	for _, rule := range rules {
 		pattern := fmt.Sprintf("%s.*%s$", rule.Options.Name, rule.Options.Extension)
-
+		if !rule.Options.Enable {
+			continue
+		}
 		compiled = append(compiled, compiledRule{
 			rule: rule,
 			re:   regexp.MustCompile(pattern),

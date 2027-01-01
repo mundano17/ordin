@@ -65,6 +65,10 @@ func createDestPath(counter int, destDir string, srcPath string) string {
 }
 
 func resolveDestPaths(destDir, srcPath string, srcInfo fs.FileInfo, reserved map[string]struct{}) (destPath string, skip bool, err error) {
+	if candidate := createDestPath(0, destDir, srcPath); candidate == srcPath {
+		return candidate, true, nil
+	}
+
 	counter := 0
 	for {
 		candidate := createDestPath(counter, destDir, srcPath)

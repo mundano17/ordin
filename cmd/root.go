@@ -8,7 +8,7 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:          "ordin",
-	Short:        "Rule-based file organizer with atomic staging and undo",
+	Short:        "Rule-based file organizer with idempotent run and undo",
 	SilenceUsage: true,
 }
 

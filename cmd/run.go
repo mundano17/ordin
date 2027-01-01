@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"fmt"
+	"log"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,6 +23,15 @@ var runCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rulesPath, workingDir := args[0], args[1]
+
+		rulesPath, err := filepath.Abs(rulesPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		workingDir, err = filepath.Abs(workingDir)
+		if err != nil {
+			log.Fatal(err)
+		}
 
 		rules, err := parser.ValidateAndSort(rulesPath)
 		if err != nil {
