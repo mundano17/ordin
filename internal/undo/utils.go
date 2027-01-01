@@ -196,6 +196,11 @@ func undoCopy(entry manifest.Entry) undoLog {
 		res.Error = fmt.Errorf("skip copy %s: file was modified after run", entry.DestPath)
 		return res
 	}
+	src, ok, err := statIfExists(entry.SrcPath)
+	if err != nil || !ok || !matchesEntry(src, entry) {
+		res.Error = fmt.Errorf("keeping %s: original is missing or changed", entry.DestPath)
+		return res
+	}
 	if err := os.Remove(entry.DestPath); err != nil {
 		res.Error = fmt.Errorf("skip copy %s: %w", entry.DestPath, err)
 		return res
