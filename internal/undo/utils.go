@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -104,10 +103,7 @@ func moveFile(srcPath, destPath string, mtime time.Time) error {
 	return os.Remove(srcPath)
 }
 
-func nextAvailablePath(targetPath string, reserved map[string]struct{}, mu *sync.Mutex) (string, error) {
-	mu.Lock()
-	defer mu.Unlock()
-
+func nextAvailablePath(targetPath string, reserved map[string]struct{}) (string, error) {
 	dir := filepath.Dir(targetPath)
 	for counter := 1; ; counter++ {
 		candidate := createDestPath(counter, dir, targetPath)
@@ -136,7 +132,7 @@ type undoLog struct {
 }
 
 // operation must be "move" or "delete".
-func undoEntry(srcPath, destPath string, size int64, mtime time.Time, reserved map[string]struct{}, reservedMu *sync.Mutex, operation string) undoLog {
+func undoEntry(srcPath, destPath string, size int64, mtime time.Time, reserved map[string]struct{}, operation string) undoLog {
 	res := undoLog{srcPath: srcPath}
 
 	_, srcExists, err := statIfExists(srcPath)
@@ -164,7 +160,7 @@ func undoEntry(srcPath, destPath string, size int64, mtime time.Time, reserved m
 
 	target := srcPath
 	if srcExists {
-		alt, err := nextAvailablePath(srcPath, reserved, reservedMu)
+		alt, err := nextAvailablePath(srcPath, reserved)
 		if err != nil {
 			res.Error = fmt.Errorf("skip %s %s: %w", operation, srcPath, err)
 			return res

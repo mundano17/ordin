@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 
 	manifest "ordin/internal/manifest"
 )
@@ -23,57 +22,39 @@ func Undo() error {
 		return err
 	}
 
-	logCh := make(chan undoLog, 64)
-	done := make(chan struct{})
-	go reportUndoLog(logCh, done)
-	defer func() {
-		close(logCh)
-		<-done
-	}()
-
 	reserved := make(map[string]struct{})
-	var reservedMu sync.Mutex
 	unrestoredDeletes := make(map[string]struct{})
-	var deleteMu sync.Mutex
 	trashDirs := make(map[string]struct{})
-	var wg sync.WaitGroup
 
 	for _, entry := range entries {
 		switch entry.Operation {
 		case manifest.Move:
-			wg.Go(func() {
-				logCh <- undoEntry(entry.SrcPath, entry.DestPath, entry.Size, entry.Modtime, reserved, &reservedMu, manifest.Move)
-			})
+			reportUndoLog(undoEntry(entry.SrcPath, entry.DestPath, entry.Size, entry.Modtime, reserved, manifest.Move))
 
 		case manifest.Delete:
 			trashDir := filepath.Join(filepath.Dir(entry.SrcPath), ".ordin-trash-"+sessionID)
 			trashPath := filepath.Join(trashDir, filepath.Base(entry.SrcPath))
 			trashDirs[trashDir] = struct{}{}
-			wg.Go(func() {
-				res := undoEntry(entry.SrcPath, trashPath, entry.Size, entry.Modtime, reserved, &reservedMu, manifest.Delete)
-				if res.Error != nil {
-					deleteMu.Lock()
-					unrestoredDeletes[entry.SrcPath] = struct{}{}
-					deleteMu.Unlock()
-				}
-				logCh <- res
-			})
+			res := undoEntry(entry.SrcPath, trashPath, entry.Size, entry.Modtime, reserved, manifest.Delete)
+			if res.Error != nil {
+				unrestoredDeletes[entry.SrcPath] = struct{}{}
+			}
+			reportUndoLog(res)
 		}
 	}
-	wg.Wait()
 
 	for _, entry := range entries {
 		if entry.Operation != manifest.Copy {
 			continue
 		}
 		if _, blocked := unrestoredDeletes[entry.SrcPath]; blocked {
-			logCh <- undoLog{
+			reportUndoLog(undoLog{
 				srcPath: entry.DestPath,
 				Error:   fmt.Errorf("skip copy %s: source %s could not be restored", entry.DestPath, entry.SrcPath),
-			}
+			})
 			continue
 		}
-		logCh <- undoCopy(entry)
+		reportUndoLog(undoCopy(entry))
 	}
 
 	for trashDir := range trashDirs {
@@ -89,16 +70,13 @@ func Undo() error {
 	return nil
 }
 
-func reportUndoLog(logCh <-chan undoLog, done chan<- struct{}) {
-	defer close(done)
-	for res := range logCh {
-		if res.Error != nil {
-			fmt.Fprintln(os.Stderr, res.Error)
-			continue
-		}
-		if res.targetPath != "" && res.targetPath != res.srcPath {
-			fmt.Fprintf(os.Stderr, "conflict on %s: restored to %s\n", res.srcPath, res.targetPath)
-		}
+func reportUndoLog(res undoLog) {
+	if res.Error != nil {
+		fmt.Fprintln(os.Stderr, res.Error)
+		return
+	}
+	if res.targetPath != "" && res.targetPath != res.srcPath {
+		fmt.Fprintf(os.Stderr, "conflict on %s: restored to %s\n", res.srcPath, res.targetPath)
 	}
 }
 
