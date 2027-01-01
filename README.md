@@ -1,106 +1,75 @@
 # Ordin
 
-A rule-based file organizer with a TUI, built in Go. Define rules in a YAML file, run a dry run to preview, then execute. Moves, copies, and trashes files based on regex patterns with a WAL-backed operation log.
+A POSIX rule-based file organizer written in Go with upfront atomic manifests, staged copies, SHA-256 collision tie-breaking, and best-effort undo.
 
-## Check Demo:
-![check demo](images/check.png)
-
-## Run Demo:
-![run demo](images/run.png)
-
-Both dryrun and run has the same interface as above, dryrun just lets you see what changes will occur and run will execute it.
-
-## Log Demo:
-![log demo](images/log.png)
-
-## Recovery Demo:
-![failed transaction](images/recovery.png)
-
->NOTE: In the run command, the post run recovery failed due to me renaming the source path of the file mid TUI in another tab, in recover command i have undone my rename and hence it managed to recover.This was done purely for demo pruposes
-
-
-## Features
-
-- Rule-based file matching via regex (name + extension)
-- Dry run mode — preview what will happen before committing
-- Concurrent executor with worker pool — fails fast on fatal errors
-- WAL logging to `UserConfigDir/ordin/session/<timestamp>/log/log.ndjson`
-- Soft deletes — moved files go to a session trash folder before being removed
-
-
-
-## Installation
+## Install
 
 ```sh
 git clone https://github.com/mundano17/ordin
 cd ordin
-go build main.go
+go build -o ordin .
 ```
-
-
 
 ## Usage
 
-```sh
-# Preview what will be executed
-./main dryrun <rules.yaml> <working_dir>
-
-# Execute
-./main run <rules.yaml> <working_dir>
-```
-
-### Run Instructions:
-
-- Arrow keys for moving around filenames (srcpaths)
-- Space to select a filename and you can now choose all the destination paths.
-- Space again to select and Esc to go back and move around filenames
-- Ctrl + S to save and run (no-op in dryrun mode).
-
-
-
-## Rules
-
-Rules are defined in a YAML file. Each rule has a name regex, extension regex, an action, and optional size filters.
+Define rules in `rules.yaml` (destination folders must already exist):
 
 ```yaml
-group a:
-  name: '(?i)module.{0,2}6'   # regex matched against filename
-  extension: '.'               # regex matched against extension (. = any)
+pdfs:
+  name: "." # regex matched against filename
+  extension: "pdf" # anchored to a literal dot (won't match .notpdf)
+  enable: true
   dataSize:
-    enable: false              # set true to filter by file size
+    enable: false
     min: 0
     max: 0
     equal: 0
-    unit: "MB"                 # can be KB,MB or GB
+    unit: "MB" # KB, MB, or GB
   action:
-    move: "/Users/you/Downloads"   # move to this path (soft delete from source)
-    copy: ""                       # copy to this path (keeps original)
-    delete: false                  # delete without copying
-  enable: true
-  priority: 1                  # lower runs first
+    move: "/home/you/Documents/pdfs"
+    copy: ""
+    delete: false
 ```
 
-Multiple rules can be defined in the same file. Rules are sorted by priority before execution.
+```sh
+./ordin check rules.yaml
+./ordin run --dry-run rules.yaml ~/Downloads
+./ordin run rules.yaml ~/Downloads          # -w / --workers (default 4)
+./ordin undo
+```
 
+> **Note:** `undo` is best-effort and safest immediately after a run. Modified files are skipped, conflicting names are restored with `_001` suffixes, and copies are preserved if `.ordin-trash-*` was emptied. Once completed, a session log is renamed to `log.ndjson.undo`.
+
+> **Note:** `run` returns a non-zero error (`no actions to perform`) on a no-op re-run.
 
 ## How it works
 
-1. **Parser** — reads and validates `rules.yaml`
-2. **Planner** — walks the working directory, matches files against rules, builds a plan
-3. **Dry run** — shows the plan in a TUI before you commit
-4. **Executor** — runs the plan concurrently with a worker pool. On fatal error, cancels remaining workers and exits
-5. **WAL** — every operation is logged before and after execution. Session logs and trash live in `UserConfigDir/ordin/session/<timestamp>/`
+### 1. Plan & Manifest
 
+- Deserializes and validates `rules.yaml`, then walks the working directory (skipping disabled rules, directories, symlinks, `.ordin-temp-*`, and `.ordin-trash-*`).
+- Groups matched rules per source file and builds deterministic operations (`move` when there is a single destination and deletion is requested; otherwise `copy` to each destination plus `delete` if requested).
+- Resolves destination paths up front with absolute paths: if a destination file already exists with matching size and `mtime`, it compares **SHA-256** hashes. All three matching skips the entry (idempotent); otherwise it picks `<name>_001<ext>`, `_002`, etc.
+- Writes all entries to `UserConfigDir/ordin/<session-id>/log.ndjson` (via `os.UserConfigDir()`).
 
-## Known Issues
+### 2. Execute (3 passes)
 
-- Symlinks not supported
+- **Pass 1 (concurrent, bounded worker pool):** moves single-destination files with `os.Rename` (falling back to copying to the destination and then removing the source file), and copies into `<destDir>/.ordin-temp-<session-id>/`.
+- **Pass 2:** renames staged temp files into `<destDir>`, calls `dir.Sync()`, and removes the empty `.ordin-temp-<session-id>` directory.
+- **Pass 3:** moves files marked `delete` into `<srcDir>/.ordin-trash-<session-id>/` and calls `dir.Sync()` on touched directories.
 
-## Roadmap
+Because copies are staged in temp folders and sources are only trashed in Pass 3, a crash during Pass 1 or 2 leaves destination folders free of partial files re-running picks up where the previous run stopped (avoid modifying the source/destination dirs before retrying).
 
-- [ ] Bug fixes and broader testing
-- [ ] File Watcher + Automation
+All copies in the passes above are first copied into a temp file either in a temporary directory or in the destination directory. For fallback copy in a `os.Rename` operation, a fsync + rename is done before remove to ensure durability.
 
-## Built with
+### 3. Undo
 
-Go, [bubbletea](https://github.com/charmbracelet/bubbletea), [urfave/cli](https://github.com/urfave/cli), [errgroup](https://pkg.go.dev/golang.org/x/sync/errgroup)
+- Reads the latest `log.ndjson` and restores moves and deletes and only then removes unmodified copies.
+- If a file was edited after the run, it is left untouched and reported to stderr. If a new file now occupies the original source path, the original is restored as `<name>_001<ext>`. If a trashed file cannot be restored (e.g., `.ordin-trash-*` was emptied), its copies are kept.
+- Removes empty `.ordin-trash-<session-id>` directories and renames `log.ndjson` to `log.ndjson.undo`.
+
+## Limitations
+
+- POSIX-only (Linux/macOS); symlinks are skipped.
+- No per-file `fdatasync` on regular staged copies (atomic renames protect against process crashes, not full power-cut strict mode).
+- A crash or power cut during `undo` is not strictly atomic (no separate undo journal).
+- `.ordin-trash-*` directories are not automatically garbage-collected.

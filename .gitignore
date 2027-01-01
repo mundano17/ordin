@@ -32,3 +32,8 @@ go.work.sum
 *.json
 .DS_Store
 /.idea
+ast-metrics-report/
+
+*.go~
+*.go#
+ordin

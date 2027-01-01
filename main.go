@@ -1,15 +1,11 @@
+/*
+Copyright © 2027 NAME HERE <EMAIL ADDRESS>
+
+*/
 package main
 
-import (
-	"context"
-	"log"
-	"ordin/cmd"
-	"os"
-)
+import "ordin/cmd"
 
 func main() {
-	cmd := cmd.CliRunner()
-	if err := cmd.Run(context.Background(), os.Args); err != nil {
-		log.Fatal(err)
-	}
+	cmd.Execute()
 }
