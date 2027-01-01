@@ -183,6 +183,8 @@ func TestPlanner(t *testing.T) {
 	subPDF := writeFile(filepath.Join("sub", "nested.pdf"), 1024)
 	notesMD := writeFile("notes.md", 128)
 	writeFile("disabled.off", 64)
+	writeFile("report.notpdf", 1024)
+	writeFile("reportpdf", 1024)
 	writeFile(filepath.Join(".ordin-temp-123", "staged.pdf"), 1024)
 	writeFile(filepath.Join(".ordin-trash-123", "trashed.pdf"), 1024)
 	writeFile("big.pdf", 3*1024*1024)
@@ -200,7 +202,6 @@ func TestPlanner(t *testing.T) {
 				DataSize:  parser.DataSize{Enable: true, Max: 1, Unit: "MB"},
 				Action:    parser.Action{Move: destMove},
 				Enable:    true,
-				Priority:  1,
 			},
 		},
 		{
@@ -210,7 +211,6 @@ func TestPlanner(t *testing.T) {
 				Extension: "md",
 				Action:    parser.Action{Copy: destCopy},
 				Enable:    true,
-				Priority:  2,
 			},
 		},
 		{
@@ -220,7 +220,6 @@ func TestPlanner(t *testing.T) {
 				Extension: "off",
 				Action:    parser.Action{Delete: true},
 				Enable:    false,
-				Priority:  3,
 			},
 		},
 	}

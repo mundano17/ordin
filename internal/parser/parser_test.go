@@ -67,8 +67,7 @@ func TestRule_validate(t *testing.T) {
 					Action: Action{
 						Move:   t.TempDir(),
 						Delete: false},
-					Enable:   true,
-					Priority: 1,
+					Enable: true,
 				}}
 
 			tt.modify(&r)

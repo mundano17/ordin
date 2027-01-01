@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"ordin/internal/run"
+	"ordin/internal/undo"
 
 	"github.com/spf13/cobra"
 )
@@ -13,7 +13,7 @@ var undoCmd = &cobra.Command{
 	Short: "Undo the most recent ordin session",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := run.Undo(); err != nil {
+		if err := undo.Undo(); err != nil {
 			return err
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "Undo complete.")

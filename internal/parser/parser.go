@@ -36,13 +36,13 @@ func loadFile(path string) ([]Rule, error) {
 	return r, nil
 }
 
-func sortByPriority(data []Rule) {
+func sortByName(data []Rule) {
 	slices.SortFunc(data, func(a, b Rule) int {
-		return cmp.Compare(a.Options.Priority, b.Options.Priority)
+		return cmp.Compare(a.Name, b.Name)
 	})
 }
 
-func ValidateAndSortByBytes(data []byte) ([]Rule, error) {
+func LoadAndValidateBytes(data []byte) ([]Rule, error) {
 	rules, err := LoadRules(data)
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func ValidateAndSortByBytes(data []byte) ([]Rule, error) {
 		return nil, err
 	}
 
-	sortByPriority(rules)
+	sortByName(rules)
 	return rules, nil
 }
 
@@ -80,7 +80,7 @@ func ValidateFile(path string) error {
 	return Validate(r)
 }
 
-func ValidateAndSort(path string) ([]Rule, error) {
+func LoadAndValidate(path string) ([]Rule, error) {
 	r, err := loadFile(path)
 	if err != nil {
 		return nil, err
@@ -90,6 +90,6 @@ func ValidateAndSort(path string) ([]Rule, error) {
 		return nil, err
 	}
 
-	sortByPriority(r)
+	sortByName(r)
 	return r, nil
 }

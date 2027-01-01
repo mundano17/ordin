@@ -85,10 +85,22 @@ type compiledRule struct {
 func GetCompiledRules(rules []parser.Rule) []compiledRule {
 	var compiled []compiledRule
 	for _, rule := range rules {
-		pattern := fmt.Sprintf("%s.*%s$", rule.Options.Name, rule.Options.Extension)
 		if !rule.Options.Enable {
 			continue
 		}
+
+		ext := rule.Options.Extension
+		var pattern string
+		if ext == "" || ext == "." {
+			pattern = rule.Options.Name
+		} else {
+			ext = strings.TrimPrefix(ext, `\.`)
+			if len(ext) > 1 && ext[0] == '.' && ext[1] != '*' && ext[1] != '+' && ext[1] != '?' {
+				ext = ext[1:]
+			}
+			pattern = fmt.Sprintf("(?:%s).*\\.(?:%s)$", rule.Options.Name, ext)
+		}
+
 		compiled = append(compiled, compiledRule{
 			rule: rule,
 			re:   regexp.MustCompile(pattern),

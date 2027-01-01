@@ -15,7 +15,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var dryRun bool
+var (
+	dryRun  bool
+	workers int
+)
 
 var runCmd = &cobra.Command{
 	Use:   "run <rules.yaml> <working-dir>",
@@ -33,7 +36,7 @@ var runCmd = &cobra.Command{
 			log.Fatal(err)
 		}
 
-		rules, err := parser.ValidateAndSort(rulesPath)
+		rules, err := parser.LoadAndValidate(rulesPath)
 		if err != nil {
 			return err
 		}
@@ -69,11 +72,12 @@ var runCmd = &cobra.Command{
 			return nil
 		}
 
-		return run.Run(actions, cmd.Context())
+		return run.Run(actions, cmd.Context(), workers)
 	},
 }
 
 func init() {
 	runCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Print planned operations without modifying files")
+	runCmd.Flags().IntVarP(&workers, "workers", "w", 4, "Number of concurrent workers")
 	rootCmd.AddCommand(runCmd)
 }

@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-func build(actionMap map[string]*planner.Action) ([]manifest.Entry, error) {
+func buildEntries(actionMap map[string]*planner.Action) ([]manifest.Entry, error) {
 	var counter int64
 	entries := make([]manifest.Entry, 0)
 	reserved := make(map[string]struct{})
@@ -25,7 +25,11 @@ func build(actionMap map[string]*planner.Action) ([]manifest.Entry, error) {
 
 	for _, row := range actions {
 		srcPath := row.SrcPath
-		srcInfo, err := os.Stat(srcPath)
+		srcAbs, err := filepath.Abs(srcPath)
+		if err != nil {
+			return nil, err
+		}
+		srcInfo, err := os.Stat(srcAbs)
 		if err != nil {
 			return nil, err
 		}
@@ -33,24 +37,25 @@ func build(actionMap map[string]*planner.Action) ([]manifest.Entry, error) {
 		mtime := srcInfo.ModTime()
 
 		isSingleMove := len(row.DestPaths) == 1 && row.ToDelete
-		shouldDelete := row.ToDelete
+		shouldDelete := row.ToDelete && !isSingleMove
+
+		op := manifest.Copy
+		if isSingleMove {
+			op = manifest.Move
+		}
 
 		for _, dir := range row.DestPaths {
-
-			candidate, err := filepath.Abs(createDestPath(0, dir, srcPath))
+			absDir, err := filepath.Abs(dir)
 			if err != nil {
 				return nil, err
 			}
-			srcAbs, err := filepath.Abs(srcPath)
-			if err != nil {
-				return nil, err
-			}
+			candidate := createDestPath(0, absDir, srcAbs)
 			if candidate == srcAbs {
 				shouldDelete = false
 				continue
 			}
 
-			destPath, skip, err := resolveDestPaths(dir, srcPath, srcInfo, reserved)
+			destPath, skip, err := resolveDestPaths(absDir, srcAbs, srcInfo, reserved)
 			if err != nil {
 				return nil, err
 			}
@@ -58,14 +63,8 @@ func build(actionMap map[string]*planner.Action) ([]manifest.Entry, error) {
 				continue
 			}
 
-			op := manifest.Copy
-			if isSingleMove {
-				op = manifest.Move
-				shouldDelete = false
-			}
-
 			entries = append(entries, manifest.Entry{
-				SrcPath:     srcPath,
+				SrcPath:     srcAbs,
 				DestPath:    destPath,
 				Operation:   op,
 				Size:        size,
@@ -77,7 +76,7 @@ func build(actionMap map[string]*planner.Action) ([]manifest.Entry, error) {
 
 		if shouldDelete {
 			entries = append(entries, manifest.Entry{
-				SrcPath:     srcPath,
+				SrcPath:     srcAbs,
 				DestPath:    "",
 				Operation:   manifest.Delete,
 				Size:        size,
@@ -157,30 +156,26 @@ func createTempDestPath(destPath string, sessionID string) (string, error) {
 	return filepath.Join(dir, filepath.Base(destPath)), nil
 }
 
-func Run(actionMap map[string]*planner.Action, ctx context.Context) error {
-	entries, err := build(actionMap)
+func Run(actionMap map[string]*planner.Action, ctx context.Context, numWorkers int) error {
+	if numWorkers <= 0 {
+		numWorkers = 4
+	}
+
+	entries, err := buildEntries(actionMap)
 	if err != nil {
 		return err
 	}
 
-	ns := time.Now().UnixNano()
-	sessionID := strconv.FormatInt(ns, 10)
-	config, err := os.UserConfigDir()
+	sessionID, err := makeSessionAndLogEntries(entries)
 	if err != nil {
 		return err
 	}
-	logPath := filepath.Join(config, "ordin", sessionID, "log.ndjson")
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o750); err != nil {
-		return err
-	}
-	if err := manifest.WriteEntries(entries, logPath); err != nil {
-		return err
-	}
 
-	g, gCtx := errgroup.WithContext(ctx)
-	g.SetLimit(6)
 	copyDestDirs := make(map[string][]string)
 	syncDirs := make(map[string]struct{})
+
+	g, gCtx := errgroup.WithContext(ctx)
+	g.SetLimit(numWorkers)
 	for _, entry := range entries {
 		destDir := filepath.Dir(entry.DestPath)
 		srcDir := filepath.Dir(entry.SrcPath)
@@ -193,9 +188,6 @@ func Run(actionMap map[string]*planner.Action, ctx context.Context) error {
 			syncDirs[srcDir] = struct{}{}
 			continue
 		case manifest.Copy:
-			if _, ok := copyDestDirs[destDir]; !ok {
-				copyDestDirs[destDir] = make([]string, 0)
-			}
 			copyDestDirs[destDir] = append(copyDestDirs[destDir], entry.DestPath)
 		}
 
@@ -208,6 +200,42 @@ func Run(actionMap map[string]*planner.Action, ctx context.Context) error {
 		return err
 	}
 
+	if err := copyTempFilesIntoDir(copyDestDirs, sessionID); err != nil {
+		return err
+	}
+
+	if err := deleteSrcFiles(entries, sessionID, syncDirs); err != nil {
+		return err
+	}
+
+	for dir := range syncDirs {
+		if err := syncDir(dir); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func deleteSrcFiles(entries []manifest.Entry, sessionID string, syncDirs map[string]struct{}) error {
+	for _, entry := range entries {
+		if entry.Operation == manifest.Delete {
+			trashDir := filepath.Join(filepath.Dir(entry.SrcPath), ".ordin-trash-"+sessionID)
+			if err := os.MkdirAll(trashDir, 0o750); err != nil {
+				return err
+			}
+			syncDirs[trashDir] = struct{}{}
+			tmpPath := filepath.Join(trashDir, filepath.Base(entry.SrcPath))
+			if err := os.Rename(entry.SrcPath, tmpPath); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func copyTempFilesIntoDir(copyDestDirs map[string][]string, sessionID string) error {
 	for dir, paths := range copyDestDirs {
 		tempDir := filepath.Join(dir, ".ordin-temp-"+sessionID)
 		for _, path := range paths {
@@ -225,27 +253,24 @@ func Run(actionMap map[string]*planner.Action, ctx context.Context) error {
 		}
 	}
 
-	for _, entry := range entries {
-		if entry.Operation == manifest.Delete {
-			trashDir := filepath.Join(filepath.Dir(entry.SrcPath), ".ordin-trash-"+sessionID)
-			if err := os.MkdirAll(trashDir, 0o750); err != nil {
-				return err
-			}
-			syncDirs[trashDir] = struct{}{}
-			tmpPath := filepath.Join(trashDir, filepath.Base(entry.SrcPath))
-			if err := os.Rename(entry.SrcPath, tmpPath); err != nil {
-				return err
-			}
-		}
-	}
-
-	for dir := range syncDirs {
-		if err := syncDir(dir); err != nil {
-			return err
-		}
-	}
-
 	return nil
+}
+
+func makeSessionAndLogEntries(entries []manifest.Entry) (string, error) {
+	ns := time.Now().UnixNano()
+	sessionID := strconv.FormatInt(ns, 10)
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	logPath := filepath.Join(config, "ordin", sessionID, "log.ndjson")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o750); err != nil {
+		return "", err
+	}
+	if err := manifest.WriteEntries(entries, logPath); err != nil {
+		return "", err
+	}
+	return sessionID, nil
 }
 
 func syncDir(path string) error {

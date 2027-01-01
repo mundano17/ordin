@@ -3,6 +3,7 @@ package parser
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -27,7 +28,6 @@ type RuleOptions struct {
 	Action    Action   `yaml:"action"`
 	DataSize  DataSize `yaml:"dataSize"`
 	Enable    bool     `yaml:"enable"`
-	Priority  int      `yaml:"priority"`
 }
 
 func validateRegex(data string) error {
@@ -54,7 +54,17 @@ func (r *RuleOptions) normalize() {
 		r.Extension = "."
 	}
 	r.Action.Copy = strings.TrimSpace(r.Action.Copy)
+	if r.Action.Copy != "" {
+		if abs, err := filepath.Abs(r.Action.Copy); err == nil {
+			r.Action.Copy = abs
+		}
+	}
 	r.Action.Move = strings.TrimSpace(r.Action.Move)
+	if r.Action.Move != "" {
+		if abs, err := filepath.Abs(r.Action.Move); err == nil {
+			r.Action.Move = abs
+		}
+	}
 	r.DataSize.Unit = strings.ToUpper(strings.TrimSpace(r.DataSize.Unit))
 }
 

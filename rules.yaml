@@ -11,4 +11,3 @@ module 6 files:
     move: "/home/purushotham/Downloads"
     delete: false
   enable: true
-  priority: 1
